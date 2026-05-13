@@ -1,0 +1,1388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Collection Manager</title>
+    <!-- Supabase JS -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root {
+            --bg-main: #121212;
+            --bg-panel: #1e1e1e;
+            --bg-dark: #0a0a0a;
+            --bg-hover: #2a2a2a;
+            --text-main: #f3f4f6;
+            --text-muted: #9ca3af;
+            --primary: #3b82f6;
+            --primary-hover: #2563eb;
+            --danger: #ef4444;
+            --danger-hover: #dc2626;
+            --border: #333333;
+            --radius: 12px;
+            --radius-sm: 8px;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', system-ui, sans-serif; }
+        body { background-color: var(--bg-main); color: var(--text-main); overflow: hidden; }
+
+        .app-container {
+            display: flex;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+        }
+
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* Sidebar Styling */
+        .sidebar {
+            width: 280px; 
+            background: var(--bg-panel); 
+            border-right: 1px solid var(--border);
+            display: flex; 
+            flex-direction: column; 
+            transition: transform 0.3s ease, margin-left 0.3s ease, width 0.3s ease; 
+            z-index: 40;
+            flex-shrink: 0;
+        }
+        .sidebar.collapsed { margin-left: -280px; }
+
+        .sidebar-header { padding: 1.5rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+        .sidebar-title { font-size: 1.25rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+        
+        .collections-list { flex: 1; overflow-y: auto; padding: 1rem 0; }
+        .collection-item {
+            padding: 0.75rem 1.5rem; cursor: pointer; display: flex; align-items: center; gap: 10px;
+            color: var(--text-muted); transition: all 0.2s; border-left: 3px solid transparent;
+        }
+        .collection-item:hover { background: var(--bg-hover); color: var(--text-main); }
+        .collection-item.active { background: rgba(59, 130, 246, 0.1); color: var(--primary); border-left-color: var(--primary); font-weight: 600; }
+        .collection-item.drag-over { background: rgba(59, 130, 246, 0.3); border: 2px dashed var(--primary); }
+
+        .sidebar-footer { padding: 1rem 1.5rem; border-top: 1px solid var(--border); font-size: 0.85rem; color: var(--text-muted); }
+
+        .topbar {
+            padding: 1rem 2rem;
+            background: var(--bg-panel);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            flex-shrink: 0; /* Prevents shrinking */
+        }
+        .topbar-main { display: flex; justify-content: space-between; align-items: center; }
+        .topbar-left { display: flex; align-items: center; gap: 12px; }
+        .topbar-filters { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+        
+        .hamburger-btn { 
+            display: flex; background: transparent; border: none; color: var(--text-main); 
+            cursor: pointer; align-items: center; justify-content: center;
+            padding: 4px; border-radius: var(--radius-sm); transition: background 0.2s;
+        }
+        .hamburger-btn:hover { background: var(--bg-hover); }
+
+        .btn {
+            padding: 0.5rem 1rem; border-radius: var(--radius-sm); border: 1px solid var(--border);
+            background: var(--bg-dark); color: var(--text-main); font-weight: 500;
+            cursor: pointer; transition: all 0.2s; display: inline-flex; align-items: center; gap: 8px;
+            font-size: 0.9rem;
+        }
+        .btn:hover:not(:disabled) { background: var(--bg-hover); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-primary { background: var(--primary); color: white; border-color: var(--primary); }
+        .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+        .btn-danger { background: var(--danger); color: white; border-color: var(--danger); }
+        .btn-danger:hover:not(:disabled) { background: var(--danger-hover); }
+        .btn-icon { padding: 0.5rem; }
+
+        .input-field {
+            width: 100%; padding: 0.75rem 1rem; border-radius: var(--radius-sm);
+            background: var(--bg-dark); border: 1px solid var(--border);
+            color: var(--text-main); font-size: 0.95rem; margin-bottom: 1rem; outline: none; transition: border-color 0.2s;
+        }
+        .input-field:focus { border-color: var(--primary); }
+        .d-none { display: none !important; }
+
+        .items-wrapper {
+            flex: 1; /* Takes up remaining height */
+            overflow-y: auto; /* Adds scrollbar only here */
+            padding: 2rem;
+            position: relative;
+        }
+
+        .items-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+            gap: 1.5rem;
+            grid-auto-rows: max-content;
+        }
+        
+        .items-list {
+            display: flex; flex-direction: column; gap: 0.75rem;
+        }
+
+        /* Grid Item Card */
+        .item-card {
+            background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius);
+            overflow: hidden; transition: transform 0.2s, box-shadow 0.2s; position: relative;
+            display: flex; flex-direction: column;
+        }
+        .item-card:hover { transform: translateY(-4px); box-shadow: 0 10px 20px rgba(0,0,0,0.4); border-color: #444; }
+        
+        .item-checkbox { 
+            position: absolute; top: 12px; left: 12px; z-index: 5; 
+            width: 18px; height: 18px; cursor: pointer; accent-color: var(--primary); 
+        }
+
+        .item-type-badge {
+            position: absolute; top: 12px; left: 40px; background: rgba(0,0,0,0.6);
+            backdrop-filter: blur(4px); padding: 4px 8px; border-radius: 20px;
+            font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; z-index: 2;
+        }
+
+        .item-img-container { height: 160px; width: 100%; overflow: hidden; background: var(--bg-dark); position: relative; cursor: pointer; }
+        .item-img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s; }
+        .item-img-container:hover .item-img { transform: scale(1.05); }
+        
+        .item-content { padding: 1.25rem; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+        .item-title { font-weight: 600; font-size: 1.05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+        .item-title:hover { color: var(--primary); }
+        .item-desc { font-size: 0.9rem; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; flex: 1; }
+        
+        .item-actions { padding: 0.75rem 1.25rem; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; background: rgba(0,0,0,0.2); }
+
+        .item-row {
+            display: flex; align-items: center; background: var(--bg-panel); border: 1px solid var(--border);
+            padding: 0.75rem 1.25rem; border-radius: var(--radius-sm); gap: 15px; transition: border-color 0.2s;
+        }
+        .item-row:hover { border-color: var(--primary); }
+        .item-row .item-checkbox { position: static; }
+        .item-row-icon { width: 40px; height: 40px; border-radius: var(--radius-sm); background: var(--bg-dark); display: flex; align-items: center; justify-content: center; color: var(--text-muted); flex-shrink: 0; }
+        .item-row-content { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center;}
+        .item-row-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+        .item-row-title:hover { color: var(--primary); }
+        .item-row .tags-display { margin-top: 0.3rem; }
+
+        .tags-display { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 0.5rem; }
+        .tag-pill { 
+            font-size: 0.7rem; padding: 0.2rem 0.6rem; border-radius: 12px; font-weight: 600; 
+            color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.5); display: inline-flex; align-items: center; gap: 4px;
+        }
+
+        .pagination-wrapper {
+            padding: 1rem 2rem; 
+            background: var(--bg-panel); 
+            border-top: 1px solid var(--border); 
+            display: flex; 
+            justify-content: center; 
+            z-index: 10;
+            flex-shrink: 0; /* Ensures it stays at the bottom and doesn't get squished */
+        }
+        .pagination { display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap;}
+
+        #bulk-action-bar {
+            position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%) translateY(200px);
+            background: var(--bg-panel); border: 1px solid var(--primary); padding: 0.75rem 1.5rem;
+            border-radius: 30px; z-index: 100; box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+            display: flex; gap: 15px; align-items: center; transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        #bulk-action-bar.active { transform: translateX(-50%) translateY(0); }
+        #bulk-action-bar span { font-weight: 600; color: var(--primary); margin-right: 10px;}
+
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.8); backdrop-filter: blur(5px);
+            display: flex; align-items: center; justify-content: center;
+            opacity: 0; pointer-events: none; transition: opacity 0.3s; z-index: 1000;
+        }
+        .modal-overlay.active { opacity: 1; pointer-events: auto; }
+        .modal-content {
+            background: var(--bg-panel); width: 90%; max-width: 500px;
+            border-radius: var(--radius); padding: 2rem; border: 1px solid var(--border);
+            box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); position: relative;
+            transform: translateY(20px); transition: transform 0.3s; max-height: 90vh; overflow-y: auto;
+        }
+        .modal-overlay.active .modal-content { transform: translateY(0); }
+        
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+        .modal-title { font-size: 1.25rem; font-weight: 600; }
+        .close-btn { background: transparent; border: none; color: var(--text-muted); cursor: pointer; padding: 4px; border-radius: 4px; }
+        .close-btn:hover { background: var(--bg-hover); color: var(--text-main); }
+
+        /* Full Image Modal */
+        #modal-image .modal-content { 
+            background: transparent; border: none; box-shadow: none; max-width: 95vw; padding: 0; display: flex; justify-content: center;
+        }
+        #modal-image img { max-width: 90vw; max-height: 90vh; object-fit: contain; border-radius: var(--radius); box-shadow: 0 20px 40px rgba(0,0,0,0.8); }
+        #modal-image .close-btn { position: absolute; top: 20px; right: 20px; background: rgba(0,0,0,0.6); color: white; padding: 8px; border-radius: 50%; z-index: 1001; }
+
+        /* Loader Overlay */
+        .loader-overlay { position: fixed; inset:0; background: rgba(0,0,0,0.7); display: none; justify-content: center; align-items: center; z-index: 9999; flex-direction: column; gap: 15px;}
+        .spinner { width: 50px; height: 50px; border: 4px solid rgba(255,255,255,0.1); border-top-color: var(--primary); border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Upload Manager (Bottom Right) */
+        #upload-manager {
+            position: fixed; bottom: 20px; right: 20px; width: 350px; background: var(--bg-panel);
+            border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            display: none; flex-direction: column; z-index: 90; overflow: hidden;
+        }
+        #upload-manager.active { display: flex; }
+        .um-header { padding: 1rem; background: var(--bg-dark); border-bottom: 1px solid var(--border); font-weight: 600; display: flex; justify-content: space-between; }
+        .um-list { max-height: 250px; overflow-y: auto; padding: 0.5rem; }
+        .um-item { padding: 0.75rem; border-radius: var(--radius-sm); margin-bottom: 0.5rem; background: var(--bg-main); border: 1px solid var(--border); }
+        .um-item-info { display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 6px; }
+        .um-item-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 70%; }
+        .um-progress-bar { width: 100%; height: 6px; background: var(--bg-hover); border-radius: 3px; overflow: hidden; }
+        .um-progress-fill { height: 100%; background: var(--primary); width: 0%; transition: width 0.3s; }
+        .um-status { font-size: 0.75rem; font-weight: bold; }
+        .um-status.success { color: #10b981; }
+        .um-status.error { color: var(--danger); }
+
+        /* Custom Toast Notification */
+        #toast-container { position: fixed; top: 20px; right: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 9999; }
+        .toast {
+            background: var(--bg-panel); color: white; padding: 1rem 1.5rem; border-radius: var(--radius-sm);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5); display: flex; align-items: center; gap: 12px;
+            border-left: 4px solid var(--primary); animation: slideInRight 0.3s forwards;
+        }
+        .toast.error { border-left-color: var(--danger); }
+        @keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+        /* Tag Checkboxes */
+        .tag-checkbox-label {
+            display: flex; align-items: center; gap: 10px; padding: 0.5rem; border-radius: var(--radius-sm);
+            background: var(--bg-dark); margin-bottom: 0.5rem; cursor: pointer; border: 1px solid var(--border);
+        }
+        .tag-checkbox-label:hover { border-color: var(--primary); }
+
+        @media (max-width: 768px) {
+            .sidebar { 
+                position: fixed; height: 100%; transform: translateX(-100%); 
+                width: 260px; box-shadow: 5px 0 15px rgba(0,0,0,0.5); margin-left: 0; 
+            }
+            .sidebar.active { transform: translateX(0); }
+            .items-wrapper { padding: 1rem; }
+            .topbar { padding: 1rem; }
+            .pagination-wrapper { padding: 0.8rem 1rem; }
+            #upload-manager { bottom: 10px; right: 10px; width: calc(100vw - 20px); }
+            #bulk-action-bar { bottom: 80px; width: 90vw; padding: 0.5rem 1rem; gap: 10px; justify-content: center; flex-wrap: wrap;}
+        }
+    </style>
+</head>
+<body>
+
+    <div class="app-container" id="app">
+        <!-- Sidebar -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <div class="sidebar-title">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+                    Collection
+                </div>
+                <!-- Mobile close button inside sidebar -->
+                <button class="hamburger-btn d-none" id="mobile-close-sidebar" onclick="toggleSidebar()" style="display: block;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            
+            <div style="padding: 1rem 1.5rem;">
+                <button class="btn btn-primary" style="width: 100%; justify-content: center;" onclick="openModal('modal-add-collection')">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    New Collection
+                </button>
+            </div>
+
+            <div class="collections-list" id="collection-list">
+                <!-- Collections injected here -->
+            </div>
+
+            <div class="sidebar-footer">
+                <div style="margin-bottom: 10px; font-weight: bold; color: var(--text-main);" id="user-email">user@email.com</div>
+                <div style="display: flex; gap: 10px;">
+                    <button class="btn btn-icon" style="flex:1; justify-content:center;" onclick="openSettingsModal()" title="Settings">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                    </button>
+                    <button class="btn btn-icon" style="flex:1; justify-content:center; color: var(--danger);" onclick="logout()" title="Logout">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <!-- Topbar -->
+            <header class="topbar">
+                <div class="topbar-main">
+                    <div class="topbar-left">
+                        <button class="hamburger-btn" onclick="toggleSidebar()" title="Toggle Sidebar">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+                        </button>
+                        <h2 id="collection-title">Select Collection</h2>
+                    </div>
+                    <button class="btn btn-primary d-none" id="add-item-btn" onclick="openModal('modal-add-item')">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        <span class="desktop-only">Add Item</span>
+                    </button>
+                </div>
+                
+                <div class="topbar-filters d-none" id="filters-container">
+                    <select id="tag-filter" class="input-field" style="width: 200px; margin-bottom: 0; padding: 0.5rem;" onchange="filterByTag()">
+                        <option value="all">All Tags</option>
+                        <!-- Tags injected here -->
+                    </select>
+
+                    <div style="display: flex; gap: 5px; background: var(--bg-dark); padding: 4px; border-radius: var(--radius-sm); border: 1px solid var(--border);">
+                        <button class="btn btn-icon" id="btn-view-grid" style="border:none;" onclick="changeViewMode('grid')" title="Grid View">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+                        </button>
+                        <button class="btn btn-icon" id="btn-view-list" style="border:none;" onclick="changeViewMode('list')" title="List View (No Images)">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Items -->
+            <div class="items-wrapper" id="drop-zone">
+                <div id="items-container" class="items-container items-grid">
+                    <div style="color: var(--text-muted); grid-column: 1 / -1; text-align: center; margin-top: 2rem;">
+                        Select a collection from the sidebar to view its items.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sayfalandırma artık items-wrapper dışında, en altta sabit kalacak -->
+            <div class="pagination-wrapper d-none" id="pagination-controls">
+                <div class="pagination">
+                    <button class="btn" id="first-page-btn" onclick="goToPage(1)" title="First Page">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="11 17 6 12 11 7"></polyline><polyline points="18 17 13 12 18 7"></polyline></svg>
+                    </button>
+                    <button class="btn" id="prev-page-btn" onclick="changePage(-1)" title="Previous Page">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                    </button>
+                    
+                    <select id="page-selector" class="input-field" style="width: auto; margin-bottom: 0; padding: 0.4rem 1rem;" onchange="goToPage(parseInt(this.value))"></select>
+                    
+                    <button class="btn" id="next-page-btn" onclick="changePage(1)" title="Next Page">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                    </button>
+                    <button class="btn" id="last-page-btn" onclick="goToPage('last')" title="Last Page">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="13 17 18 12 13 7"></polyline><polyline points="6 17 11 12 6 7"></polyline></svg>
+                    </button>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Bulk Action Bar -->
+    <div id="bulk-action-bar">
+        <span id="selected-count-text">0 selected</span>
+        <button class="btn btn-primary" onclick="openBulkTagsModal()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>
+            Tag Selected
+        </button>
+        <button class="btn btn-danger" onclick="deleteSelectedItems()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            Delete
+        </button>
+        <button class="btn btn-icon" style="border-color: transparent;" onclick="clearSelection()" title="Clear Selection">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+    </div>
+
+    <!-- Upload Manager -->
+    <div id="upload-manager">
+        <div class="um-header">
+            <span>Upload Queue</span>
+            <button class="btn-icon" style="background:none; border:none; color:var(--text-muted); cursor:pointer;" onclick="document.getElementById('upload-manager').classList.remove('active')">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+        <div class="um-list" id="upload-queue-list"></div>
+    </div>
+
+    <!-- Toast Notifications Container -->
+    <div id="toast-container"></div>
+
+    <!-- Full Screen Loader -->
+    <div class="loader-overlay" id="loader">
+        <div class="spinner"></div>
+        <div style="color: white; font-weight: 500; font-size: 1.1rem; letter-spacing: 1px;" id="loader-text">Loading...</div>
+    </div>
+
+    <!-- Add Collection Modal -->
+    <div id="modal-add-collection" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">New Collection</div>
+                <button class="close-btn" onclick="closeModal('modal-add-collection')"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+            </div>
+            <input type="text" id="col-name" class="input-field" placeholder="Collection Name">
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                <button class="btn" onclick="closeModal('modal-add-collection')">Cancel</button>
+                <button class="btn btn-primary" onclick="addCollection()">Create</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Item Modal -->
+    <div id="modal-add-item" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">Add Item</div>
+                <button class="close-btn" onclick="closeModal('modal-add-item')"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+            </div>
+            <select id="item-type" class="input-field" onchange="toggleItemInputs()">
+                <option value="text">Text Note</option>
+                <option value="url">URL Link</option>
+                <option value="image">Image Upload</option>
+            </select>
+            
+            <input type="text" id="item-title" class="input-field" placeholder="Title (Optional for Images)">
+            
+            <textarea id="item-content-text" class="input-field" placeholder="Write your note here..." rows="4"></textarea>
+            <input type="url" id="item-content-url" class="input-field d-none" placeholder="https://example.com">
+            <input type="file" id="item-content-image" class="input-field d-none" accept="image/*" multiple>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                <button class="btn" onclick="closeModal('modal-add-item')">Cancel</button>
+                <button class="btn btn-primary" onclick="addItem()">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Text Modal -->
+    <div id="modal-edit-text" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">Edit Note</div>
+                <button class="close-btn" onclick="closeModal('modal-edit-text')"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+            </div>
+            <input type="hidden" id="edit-text-id">
+            <input type="text" id="edit-text-title" class="input-field" placeholder="Title">
+            <textarea id="edit-text-content" class="input-field" placeholder="Write your note here..." rows="6"></textarea>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                <button class="btn" onclick="closeModal('modal-edit-text')">Cancel</button>
+                <button class="btn btn-primary" onclick="saveEditedText()">Update</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="modal-settings" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">Settings & Tags</div>
+                <button class="close-btn" onclick="closeModal('modal-settings')"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+            </div>
+            
+            <h3 style="margin-bottom: 10px; font-size: 1rem;">View Preferences</h3>
+            <label style="display:block; margin-bottom: 5px; font-size: 0.9rem; color: var(--text-muted);">Items Per Page (-1 for infinite):</label>
+            <input type="number" id="setting-items-page" class="input-field" value="20">
+
+            <hr style="border-color: var(--border); margin: 1.5rem 0;">
+
+            <h3 style="margin-bottom: 10px; font-size: 1rem;">Manage Tags</h3>
+            <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+                <input type="text" id="new-tag-name" class="input-field" style="margin-bottom:0;" placeholder="Tag Name">
+                <input type="color" id="new-tag-color" style="height: 44px; width: 50px; border-radius: var(--radius-sm); border: 1px solid var(--border); cursor: pointer;" value="#3b82f6">
+                <button class="btn btn-primary" onclick="createNewTag()">Add</button>
+            </div>
+            
+            <div id="settings-tags-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 200px; overflow-y: auto;">
+                <!-- Tags managed here -->
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 1.5rem;">
+                <button class="btn btn-primary" onclick="saveSettings()">Save Preferences</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Assign Tags Modal -->
+    <div id="modal-item-tags" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">Assign Tags</div>
+                <button class="close-btn" onclick="closeModal('modal-item-tags')"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+            </div>
+            <div id="item-tag-checkboxes" style="margin-bottom: 1.5rem; max-height: 250px; overflow-y: auto;">
+                <!-- Checkboxes injected here -->
+            </div>
+            <button class="btn btn-primary" style="width: 100%;" onclick="saveItemTags()">Apply Tags</button>
+        </div>
+    </div>
+
+    <!-- Confirm Modal -->
+    <div id="modal-confirm" class="modal-overlay">
+        <div class="modal-content" style="max-width: 400px; text-align: center; padding: 2.5rem 2rem;">
+            <div class="modal-title" id="confirm-title" style="margin-bottom: 1rem;">Confirm</div>
+            <p id="confirm-desc" style="color: var(--text-muted); margin-bottom: 2rem;">Are you sure?</p>
+            <div style="display: flex; justify-content: center; gap: 15px;">
+                <button class="btn" onclick="closeModal('modal-confirm')">Cancel</button>
+                <button class="btn btn-danger" id="confirm-btn">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Conflict Resolver Modal -->
+    <div id="modal-conflict" class="modal-overlay">
+        <div class="modal-content" style="max-width: 450px;">
+            <div class="modal-title" style="margin-bottom: 1rem; color: #fbbf24;">File Conflict Detected</div>
+            <p style="color: var(--text-muted); margin-bottom: 1.5rem;">
+                An item named <strong id="conflict-filename" style="color:white;"></strong> already exists in this collection. What would you like to do?
+            </p>
+            <label style="display: flex; align-items: center; gap: 10px; margin-bottom: 1.5rem; cursor: pointer;">
+                <input type="checkbox" id="conflict-apply-all" style="width: 16px; height: 16px; accent-color: var(--primary);">
+                <span>Apply this action to all future conflicts</span>
+            </label>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                <button class="btn" onclick="resolveConflict('skip')">Skip File</button>
+                <button class="btn btn-primary" onclick="resolveConflict('overwrite')">Upload Anyway</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Image Fullscreen (Double click on dark area closes it) -->
+    <div id="modal-image" class="modal-overlay" ondblclick="if(event.target === this) closeModal('modal-image')">
+        <button class="close-btn" onclick="closeModal('modal-image')"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <div class="modal-content">
+            <img id="full-image" src="" alt="Full Screen">
+        </div>
+    </div>
+
+    <!-- Login/Register Panel -->
+    <div id="auth-panel" class="modal-overlay active" style="background: var(--bg-main);">
+        <div class="modal-content" style="max-width: 400px;">
+            <div style="text-align: center; margin-bottom: 2rem;">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" style="margin-bottom:10px;"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+                <h2 style="font-size: 1.5rem;">Collection Manager</h2>
+                <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: 5px;">Sign in to access your collections</p>
+            </div>
+            
+            <input type="email" id="auth-email" class="input-field" placeholder="Email Address">
+            <input type="password" id="auth-pass" class="input-field" placeholder="Password">
+            
+            <button class="btn btn-primary" style="width: 100%; margin-bottom: 10px; justify-content: center; padding: 0.75rem;" onclick="handleAuth('login')">Sign In</button>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. SUPABASE CONFIGURATION ---
+        const SUPABASE_URL = 'https://<Your Project Id>.supabase.co'; 
+        const SUPABASE_ANON_KEY = ''; // Get from: https://supabase.com/dashboard/project/<Your Project Id>/settings/api-keys/legacy
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        // Global State Variables
+        let currentUser = null;
+        let currentCollectionId = null;
+        let itemsData = [];
+        let filteredData = [];
+        let userTags = [];
+        let currentTagFilter = 'all';
+        let currentItemForTags = null;
+        
+        let appSettings = {
+            viewMode: localStorage.getItem('app_viewMode') || 'grid',
+            itemsPerPage: parseInt(localStorage.getItem('app_itemsPerPage')) || 20
+        };
+
+        let currentPage = 1;
+        let totalPagesCount = 1;
+        let selectedItemIds = new Set();
+        let isBulkTagging = false;
+
+        // Upload Queue State
+        let uploadQueue = [];
+        let isUploading = false;
+        let conflictResolver = null;
+        let applyConflictToAll = null; 
+
+        // --- 2. INITIALIZATION & UI UTILS ---
+        const ui = {
+            authPanel: document.getElementById('auth-panel'),
+            app: document.getElementById('app'),
+            collectionList: document.getElementById('collection-list'),
+            itemsContainer: document.getElementById('items-container'),
+            colTitle: document.getElementById('collection-title'),
+            loader: document.getElementById('loader'),
+            loaderText: document.getElementById('loader-text'),
+            sidebar: document.getElementById('sidebar'),
+            addItemBtn: document.getElementById('add-item-btn'),
+            filtersContainer: document.getElementById('filters-container'),
+            userEmail: document.getElementById('user-email'),
+            pagination: document.getElementById('pagination-controls'),
+            pageSelector: document.getElementById('page-selector'),
+            prevBtn: document.getElementById('prev-page-btn'),
+            nextBtn: document.getElementById('next-page-btn'),
+            firstBtn: document.getElementById('first-page-btn'),
+            lastBtn: document.getElementById('last-page-btn'),
+            bulkBar: document.getElementById('bulk-action-bar'),
+            bulkCountText: document.getElementById('selected-count-text')
+        };
+
+        function showLoader(show, text = 'Loading...') { 
+            ui.loaderText.innerText = text;
+            ui.loader.style.opacity = show ? '1' : '0'; 
+            setTimeout(() => ui.loader.style.display = show ? 'flex' : 'none', 300); 
+        }
+
+        function showToast(msg, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.innerHTML = type === 'error' 
+                ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg> ${msg}`
+                : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg> ${msg}`;
+            container.appendChild(toast);
+            setTimeout(() => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 300); }, 3000);
+        }
+
+        function openModal(id) { document.getElementById(id).classList.add('active'); }
+        function closeModal(id) { document.getElementById(id).classList.remove('active'); }
+        
+        function toggleSidebar() { 
+            if (window.innerWidth <= 768) {
+                ui.sidebar.classList.toggle('active'); 
+            } else {
+                ui.sidebar.classList.toggle('collapsed');
+            }
+        }
+
+        function confirmAction(title, desc, onConfirm) {
+            document.getElementById('confirm-title').innerText = title;
+            document.getElementById('confirm-desc').innerText = desc;
+            const btn = document.getElementById('confirm-btn');
+            btn.onclick = () => { closeModal('modal-confirm'); onConfirm(); };
+            openModal('modal-confirm');
+        }
+
+        // --- Caching System ---
+        function getCached(key) {
+            try { return JSON.parse(localStorage.getItem(key)); } catch(e) { return null; }
+        }
+        function setCache(key, data) {
+            localStorage.setItem(key, JSON.stringify(data));
+        }
+
+        // --- View Settings ---
+        function applySettingsToUI() {
+            document.getElementById('btn-view-grid').style.color = appSettings.viewMode === 'grid' ? 'var(--primary)' : 'var(--text-main)';
+            document.getElementById('btn-view-list').style.color = appSettings.viewMode === 'list' ? 'var(--primary)' : 'var(--text-main)';
+        }
+
+        function changeViewMode(mode) {
+            appSettings.viewMode = mode;
+            localStorage.setItem('app_viewMode', mode);
+            applySettingsToUI();
+            renderItems();
+        }
+
+        function openSettingsModal() {
+            document.getElementById('setting-items-page').value = appSettings.itemsPerPage;
+            renderSettingsTags();
+            openModal('modal-settings');
+        }
+
+        function saveSettings() {
+            appSettings.itemsPerPage = parseInt(document.getElementById('setting-items-page').value);
+            localStorage.setItem('app_itemsPerPage', appSettings.itemsPerPage);
+            applySettingsToUI();
+            goToPage(1);
+            closeModal('modal-settings');
+            showToast('Preferences saved.');
+        }
+
+        // --- 3. AUTHENTICATION ---
+        supabaseClient.auth.onAuthStateChange((event, session) => {
+            if (session) {
+                currentUser = session.user;
+                ui.userEmail.innerText = currentUser.email;
+                ui.authPanel.classList.remove('active');
+                initApp();
+            } else {
+                currentUser = null;
+                ui.authPanel.classList.add('active');
+                ui.app.style.opacity = '0';
+            }
+        });
+
+        async function handleAuth(type) {
+            const email = document.getElementById('auth-email').value;
+            const password = document.getElementById('auth-pass').value;
+            if(!email || !password) return showToast('Please enter email and password', 'error');
+            
+            showLoader(true, 'Authenticating...');
+            const { error } = type === 'login' 
+                ? await supabaseClient.auth.signInWithPassword({ email, password })
+                : await supabaseClient.auth.signUp({ email, password });
+            
+            showLoader(false);
+            if (error) showToast(error.message, 'error');
+            else if(type === 'register') showToast('Registration successful. You can now log in.');
+        }
+
+        async function logout() { await supabaseClient.auth.signOut(); }
+
+        // --- 4. APP INITIALIZATION & TAGS ---
+        function initApp() {
+            ui.app.style.opacity = '1';
+            applySettingsToUI();
+            loadTags();
+            loadCollections();
+            setupDragAndDrop();
+        }
+
+        async function loadTags() {
+            const cachedTags = getCached('app_tags_' + currentUser.id);
+            if (cachedTags) { userTags = cachedTags; updateTagFilters(); }
+
+            const { data, error } = await supabaseClient.from('Tags').select('*').order('name');
+            if (error) return console.error('Error loading tags:', error);
+            
+            userTags = data || [];
+            setCache('app_tags_' + currentUser.id, userTags);
+            updateTagFilters();
+        }
+
+        function updateTagFilters() {
+            const filterSelect = document.getElementById('tag-filter');
+            filterSelect.innerHTML = '<option value="all">All Tags</option>';
+            userTags.forEach(tag => {
+                filterSelect.innerHTML += `<option value="${tag.id}">${tag.name}</option>`;
+            });
+            filterSelect.value = currentTagFilter;
+        }
+
+        // --- Tags Management ---
+        function renderSettingsTags() {
+            const list = document.getElementById('settings-tags-list');
+            list.innerHTML = '';
+            if(userTags.length === 0) list.innerHTML = '<div style="color:var(--text-muted); font-size: 0.9rem;">No tags created yet.</div>';
+            
+            userTags.forEach(tag => {
+                const div = document.createElement('div');
+                div.style.display = 'flex'; div.style.justifyContent = 'space-between'; div.style.alignItems = 'center';
+                div.style.background = 'var(--bg-dark)'; div.style.padding = '0.5rem 1rem'; div.style.borderRadius = 'var(--radius-sm)'; div.style.border = '1px solid var(--border)';
+                div.innerHTML = `
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <span style="width:16px; height:16px; border-radius:50%; background-color:${tag.color};"></span>
+                        <span style="font-weight: 500;">${tag.name}</span>
+                    </div>
+                    <button class="btn btn-icon" style="color:var(--danger); border-color:transparent; background:transparent;" onclick="deleteTag('${tag.id}')">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                    </button>
+                `;
+                list.appendChild(div);
+            });
+        }
+
+        async function createNewTag() {
+            const name = document.getElementById('new-tag-name').value.trim();
+            const color = document.getElementById('new-tag-color').value;
+            if(!name) return;
+
+            showLoader(true);
+            const { error } = await supabaseClient.from('Tags').insert([{ user_id: currentUser.id, name, color }]);
+            showLoader(false);
+            if(error) return showToast(error.message, 'error');
+            
+            document.getElementById('new-tag-name').value = '';
+            await loadTags();
+            renderSettingsTags();
+            if(currentCollectionId) loadItems(currentCollectionId);
+        }
+
+        async function deleteTag(id) {
+            showLoader(true);
+            const { error } = await supabaseClient.from('Tags').delete().eq('id', id);
+            showLoader(false);
+            if(error) return showToast(error.message, 'error');
+            
+            await loadTags();
+            renderSettingsTags();
+            if(currentCollectionId) loadItems(currentCollectionId);
+        }
+
+        // --- 5. COLLECTIONS ---
+        async function loadCollections() {
+            const cachedCols = getCached('app_cols_' + currentUser.id);
+            if (cachedCols) renderCollectionList(cachedCols);
+
+            const { data, error } = await supabaseClient.from('Collections').select('*').order('created_at', { ascending: true });
+            if (error) return showToast(error.message, 'error');
+            
+            setCache('app_cols_' + currentUser.id, data || []);
+            renderCollectionList(data || []);
+        }
+
+        function renderCollectionList(data) {
+            ui.collectionList.innerHTML = '';
+            data.forEach(col => {
+                const div = document.createElement('div');
+                div.className = `collection-item ${col.id === currentCollectionId ? 'active' : ''}`;
+                
+                div.innerHTML = `
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                    <span style="flex:1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${col.name}</span>
+                    <button class="btn btn-icon" style="padding:4px; border:none; background:transparent; color:var(--text-muted);" onclick="event.stopPropagation(); deleteCollection('${col.id}')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                    </button>
+                `;
+                
+                div.onclick = () => selectCollection(col.id, col.name);
+                
+                // Drag Events for Collection Items
+                div.ondragover = (e) => { e.preventDefault(); div.classList.add('drag-over'); };
+                div.ondragleave = (e) => { e.preventDefault(); div.classList.remove('drag-over'); };
+                div.ondrop = (e) => {
+                    e.preventDefault();
+                    div.classList.remove('drag-over');
+                    selectCollection(col.id, col.name); 
+                    handleFilesDrop(e.dataTransfer.files, col.id);
+                };
+                
+                ui.collectionList.appendChild(div);
+            });
+        }
+
+        async function addCollection() {
+            const name = document.getElementById('col-name').value.trim();
+            if (!name) return;
+            
+            showLoader(true);
+            const { error } = await supabaseClient.from('Collections').insert([{ user_id: currentUser.id, name }]);
+            showLoader(false);
+            
+            if (error) showToast(error.message, 'error');
+            else {
+                closeModal('modal-add-collection');
+                document.getElementById('col-name').value = '';
+                loadCollections();
+            }
+        }
+
+        function deleteCollection(id) {
+            confirmAction('Delete Collection', 'All items inside this collection will also be deleted.', async () => {
+                showLoader(true);
+                const { error } = await supabaseClient.from('Collections').delete().eq('id', id);
+                showLoader(false);
+                if (error) showToast(error.message, 'error');
+                else {
+                    if (currentCollectionId === id) { currentCollectionId = null; ui.itemsContainer.innerHTML = ''; ui.colTitle.innerText = 'Select Collection'; ui.addItemBtn.classList.add('d-none'); ui.filtersContainer.classList.add('d-none'); ui.pagination.classList.add('d-none');}
+                    loadCollections();
+                }
+            });
+        }
+
+        // --- 6. ITEMS & PAGINATION ---
+        function selectCollection(id, name) {
+            currentCollectionId = id;
+            ui.colTitle.innerText = name;
+            ui.addItemBtn.classList.remove('d-none');
+            ui.filtersContainer.classList.remove('d-none');
+            
+            document.querySelectorAll('.collection-item').forEach(el => el.classList.remove('active'));
+            const items = document.querySelectorAll('.collection-item');
+            for(let item of items) { if(item.innerText.includes(name)) item.classList.add('active'); }
+            
+            if(window.innerWidth <= 768) toggleSidebar();
+            
+            currentTagFilter = 'all';
+            document.getElementById('tag-filter').value = 'all';
+            clearSelection();
+            loadItems(id);
+        }
+
+        async function loadItems(collectionId) {
+            const cachedItems = getCached('app_items_' + collectionId);
+            if (cachedItems) { itemsData = cachedItems; renderItems(); } 
+            else { showLoader(true); }
+
+            const { data, error } = await supabaseClient
+                .from('Items')
+                .select(`*, ItemTags( Tags(id, name, color) )`)
+                .eq('collection_id', collectionId)
+                .order('created_at', { ascending: false });
+                
+            if (error) showToast(error.message, 'error');
+            else {
+                itemsData = data || [];
+                setCache('app_items_' + collectionId, itemsData);
+                renderItems();
+            }
+            showLoader(false);
+        }
+
+        function filterByTag() {
+            currentTagFilter = document.getElementById('tag-filter').value;
+            goToPage(1);
+        }
+
+        function goToPage(page) {
+            if (page === 'last') page = totalPagesCount;
+            if (page < 1) page = 1;
+            if (page > totalPagesCount) page = totalPagesCount;
+            currentPage = page;
+            renderItems();
+            document.querySelector('.items-wrapper').scrollTo(0,0);
+        }
+
+        function changePage(delta) { goToPage(currentPage + delta); }
+
+        function renderItems() {
+            ui.itemsContainer.innerHTML = '';
+            ui.itemsContainer.className = appSettings.viewMode === 'grid' ? 'items-container items-grid' : 'items-container items-list';
+            ui.pagination.classList.add('d-none');
+            
+            if (!currentCollectionId) return;
+
+            // 1. Tag Filtering
+            filteredData = itemsData;
+            if (currentTagFilter !== 'all') {
+                filteredData = itemsData.filter(item => {
+                    if (!item.ItemTags) return false;
+                    return item.ItemTags.some(it => it.Tags && it.Tags.id === currentTagFilter);
+                });
+            }
+
+            if (filteredData.length === 0) {
+                ui.itemsContainer.innerHTML = `<div style="color: var(--text-muted); grid-column: 1 / -1; text-align: center; margin-top: 2rem;">No items found. Drag and drop files here to upload.</div>`;
+                updateBulkActionBar();
+                return;
+            }
+
+            // 2. Pagination Math
+            let paginatedData = filteredData;
+            if (appSettings.itemsPerPage !== -1) {
+                totalPagesCount = Math.ceil(filteredData.length / appSettings.itemsPerPage);
+                if(totalPagesCount === 0) totalPagesCount = 1;
+                if(currentPage > totalPagesCount) currentPage = totalPagesCount;
+                if(currentPage < 1) currentPage = 1;
+                
+                const start = (currentPage - 1) * appSettings.itemsPerPage;
+                const end = start + appSettings.itemsPerPage;
+                paginatedData = filteredData.slice(start, end);
+                
+                if (totalPagesCount > 1) {
+                    ui.pagination.classList.remove('d-none');
+                    ui.pageSelector.innerHTML = '';
+                    for(let i=1; i<=totalPagesCount; i++) {
+                        ui.pageSelector.innerHTML += `<option value="${i}" ${i === currentPage ? 'selected' : ''}>Page ${i}</option>`;
+                    }
+                    ui.prevBtn.disabled = currentPage === 1; ui.firstBtn.disabled = currentPage === 1;
+                    ui.nextBtn.disabled = currentPage === totalPagesCount; ui.lastBtn.disabled = currentPage === totalPagesCount;
+                }
+            }
+            
+            updateBulkActionBar();
+
+            // 3. Render
+            paginatedData.forEach(item => {
+                let tagsHtml = '';
+                if (item.ItemTags && item.ItemTags.length > 0) {
+                    tagsHtml = '<div class="tags-display">';
+                    item.ItemTags.forEach(it => {
+                        if(it.Tags) tagsHtml += `<span class="tag-pill" style="background-color: ${it.Tags.color}">${it.Tags.name}</span>`;
+                    });
+                    tagsHtml += '</div>';
+                }
+
+                if (appSettings.viewMode === 'grid') {
+                    const card = document.createElement('div');
+                    card.className = 'item-card';
+                    const isSelected = selectedItemIds.has(item.id);
+                    
+                    let contentHtml = '';
+                    if (item.type === 'image') {
+                        contentHtml = `<div class="item-img-container" onclick="openImage('${item.content}')"><img src="${item.content}" class="item-img" onerror="this.src='https://placehold.co/400x300/1e1e1e/ef4444?text=Image+Error'"></div>
+                                       <div class="item-content"><div class="item-title">${item.title}</div>${tagsHtml}</div>`;
+                    } else if (item.type === 'url') {
+                        contentHtml = `<div class="item-content" onclick="window.open('${item.content}', '_blank')" style="cursor:pointer;">
+                                       <div class="item-title" style="color:var(--primary);">${item.title}</div>
+                                       <div class="item-desc" style="word-break: break-all;">${item.content}</div>${tagsHtml}</div>`;
+                    } else {
+                        contentHtml = `<div class="item-content" onclick="openEditText('${item.id}')" style="cursor:pointer;">
+                                       <div class="item-title">${item.title}</div>
+                                       <div class="item-desc">${item.content}</div>${tagsHtml}</div>`;
+                    }
+
+                    card.innerHTML = `
+                        <input type="checkbox" class="item-checkbox" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation(); toggleItemSelection('${item.id}', this.checked)">
+                        <div class="item-type-badge">${item.type}</div>
+                        ${contentHtml}
+                        <div class="item-actions">
+                            <button class="btn btn-icon" style="background:transparent; border:none;" onclick="openTagManager('${item.id}')" title="Tags"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg></button>
+                            <button class="btn btn-icon" style="background:transparent; border:none; color:var(--danger);" onclick="deleteItem('${item.id}', '${item.type}', '${item.content}')" title="Delete"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+                        </div>
+                    `;
+                    ui.itemsContainer.appendChild(card);
+                } 
+                else {
+                    // List View
+                    const row = document.createElement('div');
+                    row.className = 'item-row';
+                    const isSelected = selectedItemIds.has(item.id);
+
+                    let iconSvg = '';
+                    if(item.type === 'image') iconSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>';
+                    else if(item.type === 'url') iconSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>';
+                    else iconSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>';
+
+                    row.innerHTML = `
+                        <input type="checkbox" class="item-checkbox" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation(); toggleItemSelection('${item.id}', this.checked)">
+                        <div class="item-row-icon">${iconSvg}</div>
+                        <div class="item-row-content" onclick="handleItemClick('${item.type}', '${item.content}', '${item.id}')">
+                            <div class="item-row-title">${item.title}</div>
+                            ${tagsHtml}
+                        </div>
+                        <div style="display:flex; gap:8px;">
+                            <button class="btn btn-icon" style="background:transparent; border:none;" onclick="openTagManager('${item.id}')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg></button>
+                            <button class="btn btn-icon" style="background:transparent; border:none; color:var(--danger);" onclick="deleteItem('${item.id}', '${item.type}', '${item.content}')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+                        </div>
+                    `;
+                    ui.itemsContainer.appendChild(row);
+                }
+            });
+        }
+
+        // --- Interaction Handlers ---
+        function handleItemClick(type, content, id) {
+            if (type === 'image') openImage(content);
+            else if (type === 'url') window.open(content, '_blank');
+            else openEditText(id);
+        }
+
+        function openImage(url) {
+            document.getElementById('full-image').src = url;
+            openModal('modal-image');
+        }
+
+        function openEditText(id) {
+            const item = itemsData.find(i => i.id === id);
+            if(!item) return;
+            document.getElementById('edit-text-id').value = item.id;
+            document.getElementById('edit-text-title').value = item.title;
+            document.getElementById('edit-text-content').value = item.content;
+            openModal('modal-edit-text');
+        }
+
+        async function saveEditedText() {
+            const id = document.getElementById('edit-text-id').value;
+            const title = document.getElementById('edit-text-title').value;
+            const content = document.getElementById('edit-text-content').value;
+            
+            showLoader(true);
+            const { error } = await supabaseClient.from('Items').update({ title, content }).eq('id', id);
+            showLoader(false);
+            
+            if (error) showToast(error.message, 'error');
+            else {
+                closeModal('modal-edit-text');
+                loadItems(currentCollectionId);
+                showToast('Note updated.');
+            }
+        }
+
+        // --- Add Single Item (Manual) ---
+        function toggleItemInputs() {
+            const type = document.getElementById('item-type').value;
+            document.getElementById('item-content-text').classList.add('d-none');
+            document.getElementById('item-content-url').classList.add('d-none');
+            document.getElementById('item-content-image').classList.add('d-none');
+            document.getElementById(`item-content-${type}`).classList.remove('d-none');
+        }
+
+        async function addItem() {
+            const type = document.getElementById('item-type').value;
+            let title = document.getElementById('item-title').value.trim();
+            
+            if (type === 'image') {
+                const files = document.getElementById('item-content-image').files;
+                if(files.length === 0) return showToast('Please select an image', 'error');
+                closeModal('modal-add-item');
+                handleFilesDrop(files, currentCollectionId); // Route to upload manager
+                return;
+            }
+
+            let content = type === 'text' ? document.getElementById('item-content-text').value : document.getElementById('item-content-url').value;
+            if (!content) return showToast('Content cannot be empty', 'error');
+            if (!title) title = type === 'url' ? 'New Link' : 'New Note';
+
+            showLoader(true);
+            const { error } = await supabaseClient.from('Items').insert([{ collection_id: currentCollectionId, type, title, content }]);
+            showLoader(false);
+            
+            if (error) showToast(error.message, 'error');
+            else {
+                closeModal('modal-add-item');
+                document.getElementById('item-title').value = '';
+                document.getElementById('item-content-text').value = '';
+                document.getElementById('item-content-url').value = '';
+                loadItems(currentCollectionId);
+            }
+        }
+
+        async function deleteItem(id, type, contentUrl) {
+            confirmAction('Delete Item', 'Are you sure you want to delete this item?', async () => {
+                showLoader(true);
+                if (type === 'image') {
+                    const parts = contentUrl.split('/uploads/');
+                    if (parts.length > 1) await supabaseClient.storage.from('uploads').remove([parts[1]]);
+                }
+                const { error } = await supabaseClient.from('Items').delete().eq('id', id);
+                showLoader(false);
+                if (error) showToast(error.message, 'error'); else loadItems(currentCollectionId);
+            });
+        }
+
+        // --- 7. BULK ACTIONS ---
+        function toggleItemSelection(id, isChecked) {
+            if (isChecked) selectedItemIds.add(id); else selectedItemIds.delete(id);
+            updateBulkActionBar();
+        }
+
+        function clearSelection() {
+            selectedItemIds.clear();
+            document.querySelectorAll('.item-checkbox').forEach(cb => cb.checked = false);
+            updateBulkActionBar();
+        }
+
+        function updateBulkActionBar() {
+            if (selectedItemIds.size > 0) {
+                ui.bulkBar.classList.add('active');
+                ui.bulkCountText.innerText = `${selectedItemIds.size} selected`;
+            } else {
+                ui.bulkBar.classList.remove('active');
+            }
+        }
+
+        function deleteSelectedItems() {
+            confirmAction('Delete Selected', `Delete ${selectedItemIds.size} items?`, async () => {
+                showLoader(true);
+                const idsToDelete = Array.from(selectedItemIds);
+                const itemsToDelete = itemsData.filter(i => idsToDelete.includes(i.id) && i.type === 'image');
+                for (let item of itemsToDelete) {
+                    const parts = item.content.split('/uploads/');
+                    if (parts.length > 1) await supabaseClient.storage.from('uploads').remove([parts[1]]);
+                }
+                const { error } = await supabaseClient.from('Items').delete().in('id', idsToDelete);
+                showLoader(false);
+                if (error) showToast(error.message, 'error');
+                else {
+                    showToast(`${idsToDelete.length} items deleted`);
+                    clearSelection();
+                    loadItems(currentCollectionId);
+                }
+            });
+        }
+        
+        // --- 8. TAG ASSIGNMENT ---
+        function openBulkTagsModal() {
+            isBulkTagging = true;
+            renderTagCheckboxes();
+            openModal('modal-item-tags');
+        }
+
+        function openTagManager(itemId) {
+            isBulkTagging = false;
+            currentItemForTags = itemId;
+            const item = itemsData.find(i => i.id === itemId);
+            const assignedIds = item && item.ItemTags ? item.ItemTags.map(it => it.Tags.id) : [];
+            renderTagCheckboxes(assignedIds);
+            openModal('modal-item-tags');
+        }
+
+        function renderTagCheckboxes(assignedIds = []) {
+            const container = document.getElementById('item-tag-checkboxes');
+            container.innerHTML = '';
+            if(userTags.length === 0) {
+                container.innerHTML = '<div style="color:var(--text-muted); font-size:0.9rem;">No tags available. Create tags in Settings.</div>';
+                return;
+            }
+            userTags.forEach(tag => {
+                const isChecked = assignedIds.includes(tag.id) ? 'checked' : '';
+                container.innerHTML += `
+                    <label class="tag-checkbox-label">
+                        <input type="checkbox" value="${tag.id}" ${isChecked} style="accent-color: var(--primary);">
+                        <span style="width:12px; height:12px; border-radius:50%; background-color:${tag.color};"></span>
+                        ${tag.name}
+                    </label>
+                `;
+            });
+        }
+
+        async function saveItemTags() {
+            showLoader(true);
+            const checkboxes = document.querySelectorAll('#item-tag-checkboxes input[type="checkbox"]:checked');
+            const selectedTagIds = Array.from(checkboxes).map(cb => cb.value);
+            
+            if (isBulkTagging) {
+                if (selectedItemIds.size === 0) return showLoader(false);
+                const itemsArray = Array.from(selectedItemIds);
+                await supabaseClient.from('ItemTags').delete().in('item_id', itemsArray);
+                if (selectedTagIds.length > 0) {
+                    let inserts = [];
+                    itemsArray.forEach(itemId => { selectedTagIds.forEach(tagId => inserts.push({ item_id: itemId, tag_id: tagId })); });
+                    await supabaseClient.from('ItemTags').insert(inserts);
+                }
+                clearSelection();
+            } else {
+                if (!currentItemForTags) return showLoader(false);
+                await supabaseClient.from('ItemTags').delete().eq('item_id', currentItemForTags);
+                if(selectedTagIds.length > 0) {
+                    const inserts = selectedTagIds.map(tag_id => ({ item_id: currentItemForTags, tag_id }));
+                    await supabaseClient.from('ItemTags').insert(inserts);
+                }
+            }
+            
+            closeModal('modal-item-tags');
+            await loadItems(currentCollectionId);
+            showToast('Tags updated.');
+            showLoader(false);
+        }
+
+        // --- 9. UPLOAD MANAGER (DRAG & DROP) ---
+        function setupDragAndDrop() {
+            const dropZone = document.getElementById('drop-zone');
+            dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.opacity = '0.7'; });
+            dropZone.addEventListener('dragleave', () => { dropZone.style.opacity = '1'; });
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault(); dropZone.style.opacity = '1';
+                if(currentCollectionId) handleFilesDrop(e.dataTransfer.files, currentCollectionId);
+            });
+        }
+
+        function handleFilesDrop(files, targetCollectionId) {
+            if (!files || files.length === 0) return;
+            const manager = document.getElementById('upload-manager');
+            manager.classList.add('active');
+            
+            Array.from(files).forEach(file => {
+                const id = 'uq_' + Math.random().toString(36).substr(2, 9);
+                const title = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
+                uploadQueue.push({ id, file, title, colId: targetCollectionId, status: 'pending' });
+                addUploadUIItem(id, file.name);
+            });
+            processUploadQueue();
+        }
+
+        function addUploadUIItem(id, name) {
+            const list = document.getElementById('upload-queue-list');
+            const div = document.createElement('div');
+            div.className = 'um-item';
+            div.id = id;
+            div.innerHTML = `
+                <div class="um-item-info">
+                    <span class="um-item-name" title="${name}">${name}</span>
+                    <span class="um-status" id="${id}-status">Waiting...</span>
+                </div>
+                <div class="um-progress-bar"><div class="um-progress-fill" id="${id}-fill"></div></div>
+            `;
+            list.appendChild(div);
+            list.scrollTop = list.scrollHeight;
+        }
+
+        function updateUploadUI(id, progress, status, statusText) {
+            const fill = document.getElementById(`${id}-fill`);
+            const statusEl = document.getElementById(`${id}-status`);
+            if(fill) fill.style.width = `${progress}%`;
+            if(statusEl) {
+                statusEl.innerText = statusText;
+                if(status === 'success') { statusEl.className = 'um-status success'; fill.style.background = '#10b981'; }
+                if(status === 'error') { statusEl.className = 'um-status error'; fill.style.background = 'var(--danger)'; }
+            }
+        }
+
+        async function processUploadQueue() {
+            if (isUploading || uploadQueue.length === 0) return;
+            isUploading = true;
+            const task = uploadQueue[0];
+
+            if (applyConflictToAll !== null) {
+                if(applyConflictToAll === 'skip' && checkConflict(task.title, task.colId)) {
+                    updateUploadUI(task.id, 100, 'error', 'Skipped');
+                    finishTask(); return;
+                }
+            } else {
+                if (checkConflict(task.title, task.colId)) {
+                    document.getElementById('conflict-filename').innerText = task.file.name;
+                    openModal('modal-conflict');
+                    conflictResolver = (decision) => {
+                        const applyAll = document.getElementById('conflict-apply-all').checked;
+                        if(applyAll) applyConflictToAll = decision;
+                        closeModal('modal-conflict');
+                        if (decision === 'skip') {
+                            updateUploadUI(task.id, 100, 'error', 'Skipped');
+                            finishTask();
+                        } else {
+                            executeUpload(task);
+                        }
+                    };
+                    return; 
+                }
+            }
+            executeUpload(task);
+        }
+
+        function checkConflict(title, colId) {
+            if (colId !== currentCollectionId) return false;
+            return itemsData.some(item => item.title === title);
+        }
+
+        function resolveConflict(decision) {
+            if (conflictResolver) conflictResolver(decision);
+        }
+
+        async function executeUpload(task) {
+            updateUploadUI(task.id, 20, 'pending', 'Uploading...');
+            const fileExt = task.file.name.split('.').pop();
+            const fileName = `${Math.random()}.${fileExt}`;
+            const filePath = `${currentUser.id}/${fileName}`;
+
+            const { data, error } = await supabaseClient.storage.from('uploads').upload(filePath, task.file);
+            
+            if (error) {
+                updateUploadUI(task.id, 100, 'error', 'Failed');
+                console.error(error);
+                finishTask();
+            } else {
+                updateUploadUI(task.id, 70, 'pending', 'Saving...');
+                const { data: urlData } = supabaseClient.storage.from('uploads').getPublicUrl(filePath);
+                
+                const { error: dbError } = await supabaseClient.from('Items').insert([{
+                    collection_id: task.colId, type: 'image', title: task.title, content: urlData.publicUrl
+                }]);
+
+                if (dbError) {
+                    updateUploadUI(task.id, 100, 'error', 'DB Error');
+                } else {
+                    updateUploadUI(task.id, 100, 'success', 'Done');
+                    if (task.colId === currentCollectionId) await loadItems(currentCollectionId);
+                }
+                finishTask();
+            }
+        }
+
+        function finishTask() {
+            uploadQueue.shift();
+            isUploading = false;
+            if (uploadQueue.length === 0) {
+                setTimeout(() => { document.getElementById('upload-manager').classList.remove('active'); document.getElementById('upload-queue-list').innerHTML = ''; applyConflictToAll = null; }, 3000);
+            } else {
+                processUploadQueue();
+            }
+        }
+
+    </script>
+</body>
+</html>
